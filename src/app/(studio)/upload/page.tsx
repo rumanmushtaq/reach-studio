@@ -1,5 +1,6 @@
 import { UploadView } from '@/components/UploadView';
 import { freeSlots, tonightSlot, weekendSlots } from '@/lib/slots';
+import { env, has } from '@/lib/env';
 import { maxVideoBytes } from '@/lib/storage';
 import { studioData } from '@/lib/view';
 
@@ -16,6 +17,7 @@ export default async function UploadPage({ searchParams }: { searchParams: Promi
       now={d.now}
       preset={Number.isFinite(at) && at > d.now ? at : null}
       maxBytes={maxVideoBytes()}
+      drive={has.drive() ? { clientId: env.GOOGLE_CLIENT_ID, apiKey: env.GOOGLE_PICKER_KEY } : null}
     />
   );
 }

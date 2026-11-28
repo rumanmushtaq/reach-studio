@@ -192,6 +192,13 @@ On a laptop instead: set `HELPER_STUDIO_URL` and `HELPER_SECRET` (the Vercel `CR
 
 Cartoons are uploaded as **made for kids**, as YouTube requires. That turns comments off on them.
 
+### 5b. Google Drive (optional)
+
+Adds **Choose from Google Drive** on the Upload page (Google's own picker; the studio may open only the files
+you pick). In the Google Cloud project from step 5: enable the **Google Drive API** and **Google Picker API**, add
+your studio's address to the OAuth client's **Authorized JavaScript origins**, and create an **API key**
+restricted to your site and the Picker API. Set it as `GOOGLE_PICKER_KEY`. Steps are also in Settings.
+
 ### 6. Facebook and Instagram
 
 1. developers.facebook.com → **Create app** → type *Business*.

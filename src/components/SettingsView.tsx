@@ -15,11 +15,12 @@ import { QUARTER_HOURS, timeLabel } from '@/lib/slots';
 import { applyResult, Field, FormError, TextInput } from './forms';
 import { ClaudeCard } from './ClaudeCard';
 import { JobRunnerCard } from './JobRunnerCard';
+import { GoogleDriveCard } from './GoogleDriveCard';
 import { TikTokHelperCard } from './TikTokHelperCard';
 import { TwoStepCard } from './TwoStepCard';
 import { PlatformBadge, useToast } from './ui';
 
-export function SettingsView({ times, channel, niche, links, email, twoStepOn, helperSeenAt, now, latePosts }: { times: string[]; channel: string; niche: string; links: Links; email: string | null; twoStepOn: boolean; helperSeenAt: number | null; now: number; latePosts: number }) {
+export function SettingsView({ times, channel, niche, links, email, twoStepOn, helperSeenAt, now, latePosts, driveReady }: { times: string[]; channel: string; niche: string; links: Links; email: string | null; twoStepOn: boolean; helperSeenAt: number | null; now: number; latePosts: number; driveReady: boolean }) {
   const router = useRouter();
   const toast = useToast();
   const addTimeCall = useMutation({ mutationFn: addTime });
@@ -117,6 +118,7 @@ export function SettingsView({ times, channel, niche, links, email, twoStepOn, h
       <JobRunnerCard late={latePosts} />
       <ClaudeCard seenAt={helperSeenAt} now={now} />
       <TikTokHelperCard />
+      <GoogleDriveCard ready={driveReady} />
 
       <form className="card" onSubmit={submitPassword} aria-labelledby="pw" noValidate>
         <h2 id="pw">Sign-in</h2>

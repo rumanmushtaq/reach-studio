@@ -8,6 +8,7 @@ import { Controller, useForm, useWatch } from 'react-hook-form';
 import { deleteVideo } from '@/app/actions';
 import { api, keys } from '@/lib/api';
 import { put, readVideo, titleFromFile } from '@/lib/browser-video';
+import { driveFile, pickDriveVideos, type DriveSetup } from '@/lib/google-drive';
 import { formatSlot, formatTime, slotProblem } from '@/lib/slots';
 import { SlotPicker, type Taken } from './SlotPicker';
 import { Icon, useToast } from './ui';
@@ -24,8 +25,9 @@ const STEPS: { stage: Stage; label: string }[] = [
 ];
 const ORDER: Stage[] = ['read', 'upload', 'seo', 'booked'];
 
-export function UploadView({ nextFree, tonight, weekend, taken, now, preset, maxBytes }: {
+export function UploadView({ nextFree, tonight, weekend, taken, now, preset, maxBytes, drive }: {
   nextFree: number[]; tonight: number | null; weekend: number[]; taken: Taken[]; now: number; preset: number | null; maxBytes: number | null;
+  drive: DriveSetup | null; // set when Google Drive is set up (Settings → Google Drive)
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -44,6 +46,24 @@ export function UploadView({ nextFree, tonight, weekend, taken, now, preset, max
   const startUpload = useMutation({ mutationFn: api.startUpload });
   const finishUpload = useMutation({ mutationFn: api.finishUpload });
   const removeVideo = useMutation({ mutationFn: deleteVideo });
+
+  // From Google Drive: pick in Google's pop-up, download here, then the same upload as files from the computer.
+  const [fromDrive, setFromDrive] = useState<string | null>(null); // what is being fetched, for the button
+  const pickFromDrive = useMutation({
+    mutationFn: async () => {
+      const { docs, token } = await pickDriveVideos(drive!);
+      const big = maxBytes ? docs.filter((d) => Number(d.sizeBytes ?? 0) > maxBytes) : [];
+      if (big.length) toast(`Over ${maxBytes! / 1024 ** 2} MB, so not added: ${big.map((d) => d.name).join(', ')}. Export smaller (e.g. 720p) and add again.`);
+      const files: File[] = [];
+      for (const doc of docs.filter((d) => !big.includes(d))) {
+        files.push(await driveFile(doc, token, (p) => setFromDrive(`Getting ${doc.name} from Drive · ${Math.round(p * 100)}%`)));
+      }
+      return files;
+    },
+    onSuccess: (files) => { if (files.length) void add(files); },
+    onError: (e) => toast(e instanceof Error ? e.message : 'Could not get the video from Google Drive'),
+    onSettled: () => setFromDrive(null),
+  });
 
   function slotsFor(count: number, mode: Mode, picked: number | null): (number | null)[] {
     if (mode === 'tonight') return [tonight, ...Array(count - 1).fill(null)];
@@ -134,10 +154,18 @@ export function UploadView({ nextFree, tonight, weekend, taken, now, preset, max
         onDrop={(e) => { e.preventDefault(); setOver(false); void add([...e.dataTransfer.files]); }}
       >
         <span className="icon"><Icon name="upload" size={28} stroke={2.4} /></span>
-        <b>Drop cartoons here, or choose files</b>
+        <b>Drop cartoons here, or choose from your computer</b>
         <span className="small muted">mp4, mov or webm · {maxBytes ? `up to ${maxBytes / 1024 ** 2} MB each` : 'any size'} · several at once</span>
       </button>
       <input ref={input} type="file" accept="video/*" multiple hidden onChange={(e) => { void add([...(e.target.files ?? [])]); e.target.value = ''; }} />
+      <div className="drive-row">
+        <span className="small muted">Or</span>
+        {drive
+          ? <button type="button" className="btn" disabled={pickFromDrive.isPending} onClick={() => pickFromDrive.mutate()}>
+              {pickFromDrive.isPending ? fromDrive ?? 'Opening Google Drive…' : 'Choose from Google Drive'}
+            </button>
+          : <Link className="btn" href="/settings#google-drive">Set up Google Drive</Link>}
+      </div>
 
       <section className="card" aria-labelledby="when">
         <h2 id="when" className="label">When should they go live?</h2>
