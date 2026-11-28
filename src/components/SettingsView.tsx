@@ -3,7 +3,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useRouter } from 'next/navigation';
 import { useMutation } from '@tanstack/react-query';
-import { useTransition } from 'react';
+import { useEffect, useState, useTransition } from 'react';
 import { useForm } from 'react-hook-form';
 import { addTime, removeTime, saveChannel } from '@/app/actions';
 import { changePassword } from '@/app/auth-actions';
@@ -19,6 +19,14 @@ import { GoogleDriveCard } from './GoogleDriveCard';
 import { TikTokHelperCard } from './TikTokHelperCard';
 import { TwoStepCard } from './TwoStepCard';
 import { PlatformBadge, useToast } from './ui';
+
+type SettingsTab = 'posting' | 'automation' | 'helpers' | 'signin';
+const SETTINGS_TABS: { key: SettingsTab; label: string; sections: string[] }[] = [
+  { key: 'posting', label: 'Posting', sections: ['times', 'chan'] },
+  { key: 'automation', label: 'Automation', sections: ['jobs', 'claude'] },
+  { key: 'helpers', label: 'TikTok, Facebook & Drive', sections: ['tiktok-helper', 'google-drive'] },
+  { key: 'signin', label: 'Sign-in', sections: ['pw', 'two-step'] },
+];
 
 export function SettingsView({ times, channel, niche, links, email, twoStepOn, helperSeenAt, now, latePosts, driveReady }: { times: string[]; channel: string; niche: string; links: Links; email: string | null; twoStepOn: boolean; helperSeenAt: number | null; now: number; latePosts: number; driveReady: boolean }) {
   const router = useRouter();
@@ -59,6 +67,15 @@ export function SettingsView({ times, channel, niche, links, email, twoStepOn, h
   const shownTimes = [...new Set([...times, ...(adding ? [adding] : [])])].filter((t) => t !== removing).sort();
   const busyTimes = addTimeCall.isPending || removeTimeCall.isPending || reloadingTimes;
 
+  // One tab at a time; the address hash keeps it (and links like /settings#google-drive open the right one).
+  const [tab, setTab] = useState<SettingsTab>('posting');
+  useEffect(() => {
+    const id = window.location.hash.slice(1);
+    const found = SETTINGS_TABS.find((t) => t.key === id || t.sections.includes(id));
+    if (found) setTab(found.key);
+  }, []);
+  const openTab = (key: SettingsTab) => { setTab(key); window.history.replaceState(null, '', `#${key}`); };
+
   const ce = chanForm.formState.errors;
   const pe = pwForm.formState.errors;
 
@@ -66,8 +83,14 @@ export function SettingsView({ times, channel, niche, links, email, twoStepOn, h
     <>
       <header className="head"><div><h1>Settings</h1><p className="small muted">Set these once. They apply to every new video.</p></div></header>
 
-      <div className="settings-grid">
-      <div className="stack">
+      <div className="seg settings-tabs" role="tablist" aria-label="Settings">
+        {SETTINGS_TABS.map((t) => (
+          <button key={t.key} role="tab" id={`tab-${t.key}`} aria-selected={tab === t.key} aria-controls={`panel-${t.key}`} onClick={() => openTab(t.key)}>{t.label}</button>
+        ))}
+      </div>
+
+      <div className="stack settings-panel" role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
+      {tab === 'posting' && <>
       <section className="card" aria-labelledby="times">
         <h2 id="times">Daily posting times</h2>
         <p className="small muted">Every day gets these slots, in Pakistan time. New videos take the next free one. Changing them does not move videos already booked.</p>
@@ -112,14 +135,17 @@ export function SettingsView({ times, channel, niche, links, email, twoStepOn, h
         </div>
       </form>
 
-      </div>
-
-      <div className="stack">
+      </>}
+      {tab === 'automation' && <>
       <JobRunnerCard late={latePosts} />
       <ClaudeCard seenAt={helperSeenAt} now={now} />
+      </>}
+      {tab === 'helpers' && <>
       <TikTokHelperCard />
       <GoogleDriveCard ready={driveReady} />
 
+      </>}
+      {tab === 'signin' && <>
       <form className="card" onSubmit={submitPassword} aria-labelledby="pw" noValidate>
         <h2 id="pw">Sign-in</h2>
         <p className="small muted">{email ? <>Signed in as <b>{email}</b>. </> : null}Change your password here. Forgot it? Use “Forgot password?” on the sign-in page and we email you a link.</p>
@@ -135,7 +161,7 @@ export function SettingsView({ times, channel, niche, links, email, twoStepOn, h
       </form>
 
       <TwoStepCard on={twoStepOn} />
-      </div>
+      </>}
       </div>
     </>
   );

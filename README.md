@@ -215,8 +215,9 @@ whose **Post to Facebook** button works like TikTok's.
 
 Free: the **TikTok helper** browser extension (`extensions/tiktok-helper`, steps in **Settings → TikTok
 helper**). On a video page press **Post to TikTok**: it opens TikTok's upload page in your browser and saves
-the video to Downloads; you pick it with **Select video** (TikTok breaks when an extension adds the file), the
-helper writes Claude's caption, and you press Post. TikTok only lets audited apps post publicly and does not audit
+the video to Downloads once per video; you pick it with the site's button (sites break when an extension adds the
+file), and the helper writes Claude's caption, sets the studio time under Schedule and presses Schedule. It only
+presses Schedule when the caption and time are both confirmed. TikTok only lets audited apps post publicly and does not audit
 personal upload tools, so the helper never presses Post itself. Test: `node extensions/tiktok-helper/test.mjs`.
 
 Paid alternative, fully automatic:

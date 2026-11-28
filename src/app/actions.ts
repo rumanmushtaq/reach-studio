@@ -105,6 +105,7 @@ export type HelperSite = 'tiktok' | 'facebook';
 export type HelperJob = {
   site: HelperSite;
   name: string; fileName: string; videoUrl: string; caption: string;
+  firstComment: string; // Claude's first comment, for the owner to paste under the video once it is posted
   slotAt: number | null; slotLabel: string | null; // the video's posting time, to schedule it where the site allows
 };
 
@@ -130,6 +131,8 @@ export async function helperJob(videoId: string, site: HelperSite): Promise<{ ok
       fileName: video.fileName || `${video.name}.mp4`,
       videoUrl: await downloadUrl(video.fileKey, 3600),
       caption: helperCaption(video.seo, site),
+      // TikTok has no comment of its own in the SEO; Instagram's suits short videos best.
+      firstComment: (site === 'facebook' ? video.seo.facebook.pinned : video.seo.instagram.pinned).trim(),
       slotAt: video.slotAt,
       slotLabel: video.slotAt ? formatSlot(video.slotAt) : null,
     },

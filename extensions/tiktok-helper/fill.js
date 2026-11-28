@@ -27,6 +27,17 @@ const reachFill = (() => {
     [...document.querySelectorAll('.public-DraftEditor-content[contenteditable="true"], [data-lexical-editor="true"][contenteditable="true"]')].find(visible)
     ?? [...document.querySelectorAll('[contenteditable="true"]')].find(visible) ?? null;
 
+  /**
+   * Facebook's reel description box. The page has other typing boxes (search, chat, comments), and the
+   * description appears only after Next, so it must be a box that was not there before the owner picked the
+   * video; one labelled like a description wins.
+   */
+  const facebookDescription = (before) => {
+    const fresh = [...document.querySelectorAll('[contenteditable="true"], textarea')].filter((el) => visible(el) && !before.has(el));
+    const label = (el) => `${el.getAttribute('aria-label') ?? ''} ${el.getAttribute('aria-placeholder') ?? ''} ${el.getAttribute('placeholder') ?? ''}`;
+    return fresh.find((el) => /describ|caption|description|write something/i.test(label(el))) ?? fresh.find((el) => el.matches('[data-lexical-editor="true"]')) ?? fresh[0] ?? null;
+  };
+
   const fileName = (job) => (/\.(mp4|mov|webm)$/i.test(job.fileName) ? job.fileName : `${job.fileName || 'video'}.mp4`);
   const flat = (s) => s.replace(/\s+/g, ' ').trim();
 
@@ -78,6 +89,15 @@ const reachFill = (() => {
    * so the box is emptied with Backspace and Delete presses, which the editor handles itself, before the paste.
    */
   async function putCaption(editor, text) {
+    if (editor instanceof HTMLTextAreaElement) {
+      // A plain text box: set it the way the page's own code sees a person typing.
+      editor.focus();
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(editor, text);
+      editor.dispatchEvent(new Event('input', { bubbles: true }));
+      const ok = flat(editor.value) === flat(text);
+      step(ok ? 'caption set in text box' : 'caption not taken by text box');
+      return ok;
+    }
     editor.focus();
     const had = flat(editor.innerText);
     if (had) {
@@ -92,13 +112,23 @@ const reachFill = (() => {
     await pause(100);
     paste(editor, text);
     await pause(400);
+    if (flat(editor.innerText) !== flat(text) && editor.matches('[data-lexical-editor="true"]') && !flat(editor.innerText)) {
+      // Lexical (Facebook) also takes typing from the browser's own insert commands, line by line.
+      step('paste not taken; typing it in');
+      selectIn(editor, false);
+      text.split('\n').forEach((line, i) => {
+        if (i) document.execCommand('insertParagraph');
+        if (line) document.execCommand('insertText', false, line);
+      });
+      await pause(400);
+    }
     const ok = flat(editor.innerText) === flat(text);
     step(ok ? 'caption pasted' : `caption not taken; box shows "${flat(editor.innerText).slice(0, 60)}"`);
     return ok;
   }
 
   /** A small note in the corner saying what to do next, with a button to copy what happened. */
-  function note(text, tone = 'info') {
+  function note(text, tone = 'info', extra = null) {
     step(`note: ${text}`);
     let box = document.getElementById('reach-tiktok-note');
     if (!box) {
@@ -122,6 +152,17 @@ const reachFill = (() => {
       };
       box.append(msg, copy);
       document.documentElement.append(box); // outside TikTok's own page tree, so its app never sees it
+    }
+    box.querySelector('#reach-tiktok-extra')?.remove();
+    if (extra) {
+      // An action for the owner, like copying the first comment to paste under the posted video.
+      const b = document.createElement('button');
+      b.id = 'reach-tiktok-extra';
+      b.type = 'button';
+      b.textContent = extra.label;
+      Object.assign(b.style, { alignSelf: 'flex-start', font: '700 13px system-ui, sans-serif', padding: '6px 10px', borderRadius: '8px', border: '0', cursor: 'pointer' });
+      b.onclick = async () => { await extra.run(); b.textContent = extra.doneLabel ?? 'Done'; };
+      box.insertBefore(b, box.lastChild);
     }
     box.style.background = tone === 'done' ? '#0f7b4a' : tone === 'bad' ? '#b42318' : '#1d2433';
     box.querySelector('#reach-tiktok-msg').textContent = `Reach Studio: ${text}`;
@@ -150,9 +191,11 @@ const reachFill = (() => {
       `browser: ${navigator.userAgent}`,
       `file picker: ${videoInput() ? `yes (accept=${videoInput().accept})` : 'no'}`,
       `caption box: ${editor ? `${editor.className || editor.tagName} "${flat(editor.innerText).slice(0, 60)}"` : 'none'}`,
+      `typing boxes: ${[...document.querySelectorAll('[contenteditable="true"], textarea')].filter(visible).map((el) => `${el.tagName.toLowerCase()}${el.matches('[data-lexical-editor="true"]') ? ' lexical' : ''} "${el.getAttribute('aria-label') ?? el.getAttribute('aria-placeholder') ?? el.getAttribute('placeholder') ?? ''}" = "${flat(el.innerText ?? el.value ?? '').slice(0, 30)}"`).join('; ') || 'none'}`,
       ...log,
       `page text: ${page.slice(0, 1500)}`,
       `when-to-post html: ${scheduleHtml()}`,
+      `dialogs html: ${[...document.querySelectorAll('[role="dialog"]')].filter(visible).map((dl) => { const c = dl.cloneNode(true); c.querySelectorAll('*').forEach((el) => { el.removeAttribute('style'); el.removeAttribute('class'); if (el.tagName === 'svg') el.innerHTML = ''; }); return c.outerHTML.replace(/\s+/g, ' ').slice(0, 5000); }).join(' || ') || 'none'}`,
     ].join('\n');
   }
 
@@ -326,41 +369,166 @@ const reachFill = (() => {
     }, true);
   });
 
+  const enabled = (b) => !b.disabled && b.getAttribute('aria-disabled') !== 'true';
+  const buttonNamed = (re) => [...document.querySelectorAll('button')].find((b) => shown(b) && !b.closest('label') && re.test(textOf(b)) && enabled(b));
+
+  /**
+   * Presses TikTok's Schedule button (waiting while the upload finishes), then "Post now" if TikTok asks whether to
+   * go on while it still checks the video. True once TikTok leaves the form or says it is scheduled.
+   */
+  async function submitSchedule() {
+    const button = await waitFor(() => buttonNamed(/^schedule$/i), 10 * 60_000);
+    if (!button) { step('submit: no Schedule button became active'); return false; }
+    press(button);
+    step('pressed Schedule');
+    const confirm = await waitFor(() => buttonNamed(/^post now$/i), 6000);
+    if (confirm) { press(confirm); step('pressed Post now'); }
+    const left = await waitFor(() => !document.contains(button) || /scheduled|your video is being uploaded|manage your posts/i.test(document.body.innerText) || !location.pathname.includes('/upload'), 30_000);
+    step(left ? 'TikTok took it' : 'no sign TikTok took it');
+    return !!left;
+  }
+
+  const SHORT_MONTHS = MONTHS.map((m) => m[0].toUpperCase() + m.slice(1, 3));
+
+  /** Sets a text field's value the way the page's own code sees typing, then lets it know the field is done. */
+  function typeInto(input, value) {
+    input.focus();
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    input.dispatchEvent(new Event('blur', { bubbles: true }));
+  }
+
+  /** `d` written like `sample` ("29 Nov 2026", "29/11/2026", "11/29/2026" or "2026-11-29"). */
+  function dateLike(sample, d) {
+    const day = d.getDate(), month = d.getMonth() + 1, year = d.getFullYear();
+    if (/^\d{4}-\d{1,2}-\d{1,2}$/.test(sample)) return `${year}-${two(month)}-${two(day)}`;
+    if (/[a-z]/i.test(sample)) return `${day} ${SHORT_MONTHS[d.getMonth()]} ${year}`;
+    const [a] = sample.split(/[/.]/).map(Number);
+    return a > 12 ? `${two(day)}/${two(month)}/${year}` : `${two(month)}/${two(day)}/${year}`; // day first unless it can't be
+  }
+
+  /** `d`'s time written like `sample` ("03:07" or "3:07 AM"). */
+  function timeLike(sample, d) {
+    if (/am|pm/i.test(sample)) { const h = d.getHours() % 12 || 12; return `${h}:${two(d.getMinutes())} ${d.getHours() < 12 ? 'AM' : 'PM'}`; }
+    return `${two(d.getHours())}:${two(d.getMinutes())}`;
+  }
+
+  /** The field under a label like "Date" or "Time" in Facebook's Scheduling options: its input, or the box itself. */
+  function labelledField(root, name) {
+    const label = leaves(root).find((el) => textOf(el).toLowerCase() === name);
+    let box = label;
+    for (let i = 0; box && i < 4 && !box.querySelector('input'); i++) box = box.parentElement;
+    return box?.querySelector('input') ?? null;
+  }
+
+  /**
+   * Facebook: Scheduling options → Schedule for later → the date and time → Done. Only clicks and typing in its own
+   * fields; stops at anything unexpected. True when the fields show the slot's date and time and Done was pressed.
+   */
+  async function scheduleFacebook(at) {
+    const d = new Date(at);
+    const open = [...document.querySelectorAll('[role="button"], button, [aria-label]')].find((el) => shown(el) && !el.closest('#reach-tiktok-note')
+      && /schedul/i.test(`${el.getAttribute('aria-label') ?? ''} ${textOf(el)}`) && textOf(el).length < 40);
+    if (!open) { step('fb schedule: no Scheduling options control'); return false; }
+    press(open);
+    const later = await waitFor(() => byText('Schedule for later'), 6000);
+    if (!later) { step('fb schedule: no "Schedule for later" choice'); return false; }
+    press(later.closest('[role="radio"], label, [role="button"], [role="option"], [tabindex]') ?? later);
+    await pause(500);
+    const dialog = later.closest('[role="dialog"]') ?? document;
+    const date = await waitFor(() => labelledField(dialog, 'date'), 4000);
+    const time = labelledField(dialog, 'time');
+    if (!date || !time) { step(`fb schedule: no ${date ? 'time' : 'date'} field`); return false; }
+    const wantDate = dateLike(date.value, d), wantTime = timeLike(time.value, d);
+    typeInto(date, wantDate);
+    await pause(300);
+    typeInto(time, wantTime);
+    await pause(400);
+    const ok = date.value === wantDate && time.value === wantTime;
+    step(ok ? `fb scheduled ${wantDate} ${wantTime}` : `fb fields show "${date.value}" "${time.value}", wanted "${wantDate}" "${wantTime}"`);
+    if (!ok) return false;
+    const done = buttonNamed(/^done$/i) ?? [...dialog.querySelectorAll('[role="button"]')].find((b) => shown(b) && /^done$/i.test(textOf(b)));
+    if (!done) { step('fb schedule: no Done button'); return false; }
+    press(done);
+    return true;
+  }
+
+  /** The last note, with Claude's first comment ready to copy when there is one. */
+  function finish(job, text, tone) {
+    const comment = job.firstComment ? {
+      label: 'Copy first comment',
+      doneLabel: 'Copied: after posting, paste it as the first comment',
+      run: () => navigator.clipboard.writeText(job.firstComment).catch(() => {}),
+    } : null;
+    note(comment ? `${text} Then paste the first comment under the video.` : text, tone, comment);
+  }
+
   /** The whole job: save the video, wait for the owner to pick it, then write the caption. */
   async function fill(job, { editorTimeoutMs, saveVideo = async () => {} } = {}) {
     const facebook = job.site === 'facebook';
     const site = facebook ? 'Facebook' : 'TikTok';
     const picked = ownerPicks(); // listen first, in case the owner is quick
-    note(`Saving "${job.name}" to your Downloads…`);
-    await saveVideo(job, fileName(job));
-    note(`Saved in your Downloads as "${fileName(job)}". Click "${facebook ? 'Add video' : 'Select video'}" and choose it. The caption fills by itself after.`);
+    const before = new Set(document.querySelectorAll('[contenteditable="true"], textarea')); // Facebook's other boxes
+    note(`Getting "${job.name}" ready in your Downloads…`);
+    const saved = await saveVideo(job, fileName(job));
+    const file = saved?.filename ?? fileName(job);
+    note(`${saved?.reused ? `Already in your Downloads as "${file}" (no second download)` : `Saved in your Downloads as "${file}"`}. Click "${facebook ? 'Add video' : 'Select video'}" and choose it. The caption fills by itself after.`);
     await picked;
     // Facebook shows its description box only after Next (sometimes twice); TikTok shows it at once.
     note(facebook ? 'Got it. Press Next until you see the description box; the helper writes the caption there.' : 'Got it. Waiting for TikTok to show the caption box…');
-    const editor = await waitFor(captionEditor, editorTimeoutMs ?? (facebook ? 10 * 60_000 : 120_000));
+    const findEditor = facebook ? () => facebookDescription(before) : captionEditor;
+    const editor = await waitFor(findEditor, editorTimeoutMs ?? (facebook ? 10 * 60_000 : 120_000));
     if (!editor) {
       await navigator.clipboard?.writeText(job.caption).catch(() => {});
       note(`${site} did not show the caption box. The caption is copied: paste it yourself.`, 'bad');
       return false;
     }
     await pause(1500); // TikTok first writes the file name into the caption; replace it after that
-    const captioned = await putCaption(captionEditor() ?? editor, job.caption);
+    const captioned = await putCaption(findEditor() ?? editor, job.caption);
     if (!captioned) await navigator.clipboard?.writeText(job.caption).catch(() => {});
     const captionNote = captioned ? 'Caption added' : 'Could not write the caption: it is copied, so select the box, press Ctrl+A, then Ctrl+V';
     if (facebook) {
-      // Facebook does not let a personal profile schedule a reel: it goes out when the owner presses Post.
-      note(`${captionNote}. Check it, then press Post${job.slotLabel ? ` (its studio time is ${job.slotLabel})` : ''}.`, captioned ? 'done' : 'bad');
+      const ahead = job.slotAt ? job.slotAt - Date.now() : 0;
+      if (ahead >= 20 * 60_000) {
+        note(`${captionNote}. Setting the schedule time…`, captioned ? 'info' : 'bad');
+        if (await scheduleFacebook(job.slotAt).catch((e) => { step(`fb schedule: ${e.message}`); return false; })) {
+          if (captioned) {
+            note(`Caption added, time set for ${job.slotLabel}. Pressing Schedule…`);
+            const button = await waitFor(() => buttonNamed(/^(schedule|post)$/i) ?? [...document.querySelectorAll('[role="button"]')].find((b) => shown(b) && /^(schedule|post)$/i.test(textOf(b)) && b.getAttribute('aria-disabled') !== 'true'), 10 * 60_000);
+            if (button) {
+              press(button);
+              step(`pressed ${textOf(button)}`);
+              finish(job, `Done: Facebook has it scheduled for ${job.slotLabel} (Pakistan time).`, 'done');
+              return true;
+            }
+            finish(job, `Caption added and time set for ${job.slotLabel}. Press Schedule yourself.`, 'bad');
+            return true;
+          }
+          finish(job, `${captionNote}. Time set for ${job.slotLabel}. Then press Schedule.`, 'bad');
+          return false;
+        }
+      }
+      finish(job, `${captionNote}. ${job.slotLabel ? `Set its time (${job.slotLabel}) under Scheduling options, then press Schedule.` : 'Check it, then press Post.'}`, captioned ? 'done' : 'bad');
       return captioned;
     }
     const ahead = job.slotAt ? job.slotAt - Date.now() : 0;
     if (ahead >= 15 * 60_000 && ahead <= 10 * 24 * 3600_000) {
       note(`${captionNote}. Setting the schedule time…`, captioned ? 'info' : 'bad');
       if (await schedule(job.slotAt).catch((e) => { step(`schedule: ${e.message}`); return false; })) {
-        note(`${captionNote}. Scheduled for ${job.slotLabel} (Pakistan time). Check them, then press Schedule.`, captioned ? 'done' : 'bad');
-        return captioned;
+        if (captioned) {
+          // Caption and time are both right: press Schedule, and Post now on TikTok's "still checking" question.
+          note(`Caption added, time set for ${job.slotLabel}. Pressing Schedule…`);
+          const done = await submitSchedule();
+          if (done) { finish(job, `Done: TikTok has it scheduled for ${job.slotLabel} (Pakistan time).`, 'done'); return true; }
+          finish(job, `Caption added and time set for ${job.slotLabel}, but the Schedule button did not respond. Press Schedule yourself.`, 'bad');
+          return true;
+        }
+        finish(job, `${captionNote}. Scheduled for ${job.slotLabel} (Pakistan time). Check them, then press Schedule.`, 'bad');
+        return false;
       }
     }
-    note(`${captionNote}. ${whenToPost(job)}`, captioned ? 'done' : 'bad');
+    finish(job, `${captionNote}. ${whenToPost(job)}`, captioned ? 'done' : 'bad');
     return captioned;
   }
 

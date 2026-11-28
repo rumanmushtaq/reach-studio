@@ -17,8 +17,22 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   }
   if (msg?.type === 'save-video' && typeof msg.url === 'string' && msg.url.startsWith('https://')) {
     // Save the video, so the owner can pick it with the site's own button (sites break when an extension adds it).
+    // Once per video: posting it to TikTok and then Facebook reuses the file while it is still in Downloads.
     const filename = String(msg.filename || 'reach-video.mp4').replace(/[\\/:*?"<>|]+/g, '-');
-    chrome.downloads.download({ url: msg.url, filename, conflictAction: 'uniquify' }, (id) => reply({ id: id ?? null }));
+    const saved = `saved:${msg.url}`;
+    (async () => {
+      const id = (await chrome.storage.local.get(saved))[saved];
+      if (id !== undefined) {
+        const [item] = await chrome.downloads.search({ id });
+        if (item && item.exists !== false && item.state !== 'interrupted') {
+          return reply({ id, reused: true, filename: item.filename.split(/[\\/]/).pop() || filename });
+        }
+      }
+      chrome.downloads.download({ url: msg.url, filename, conflictAction: 'uniquify' }, async (newId) => {
+        if (newId !== undefined) await chrome.storage.local.set({ [saved]: newId });
+        reply({ id: newId ?? null, reused: false, filename });
+      });
+    })();
     return true;
   }
   if (msg?.type === 'claim-job' && sender.tab?.id !== undefined) {

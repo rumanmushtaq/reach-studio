@@ -82,6 +82,16 @@ const tiktokPage = `<!doctype html><html><head><meta charset="utf-8"></head><bod
     for (let m = 0; m < 60; m += 5) { const el = document.createElement('div'); el.className = 'o5'; el.textContent = pad(m); el.onclick = () => { T().textContent = T().textContent.split(':')[0] + ':' + pad(m); document.getElementById('timePop').style.display = 'none'; }; mins.append(el); }
   };
 </script>
+<button id="submit">Schedule</button>
+<div id="ask" role="dialog" style="display:none"><p>Continue to post?</p><button id="cancel">Cancel</button><button id="postnow">Post now</button></div>
+<script>
+  document.getElementById('submit').onclick = () => { document.getElementById('ask').style.display = 'block'; };
+  document.getElementById('postnow').onclick = () => {
+    window.posted = { date: document.getElementById('dateText').textContent, time: document.getElementById('timeText').textContent, caption: window.draftText() };
+    document.getElementById('ask').style.display = 'none';
+    document.body.insertAdjacentHTML('beforeend', '<p>Your video is being uploaded</p>');
+  };
+</script>
 <script src="${CDN}/react@16.14.0/umd/react.production.min.js"></script>
 <script src="${CDN}/react-dom@16.14.0/umd/react-dom.production.min.js"></script>
 <script src="${CDN}/immutable@3.8.2/dist/immutable.min.js"></script>
@@ -109,8 +119,32 @@ const tiktokPage = `<!doctype html><html><head><meta charset="utf-8"></head><bod
 </script></body></html>`;
 // A stand-in for Facebook's Create reel page: a file picker, a Next button, then Facebook's kind of description
 // editor (Lexical, from a CDN), empty.
-const facebookPage = `<!doctype html><html><head><meta charset="utf-8"></head><body><input type="file" accept="video/*" id="f">
+const facebookPage = `<!doctype html><html><head><meta charset="utf-8"></head><body>
+<div id="decoy" contenteditable="true" aria-label="Search Facebook" style="min-height:20px;border:1px solid #ccc"></div>
+<input type="file" accept="video/*" id="f">
 <button id="next" style="display:none">Next</button><div id="desc" style="display:none;min-height:40px;border:1px solid #999"></div>
+<div id="fbactions" style="display:none"><div role="button" tabindex="0" aria-label="Scheduling options" id="schedopen">⏱</div><div role="button" tabindex="0" id="fbpost">Post</div></div>
+<div role="dialog" id="fbdlg" style="display:none"><div>Scheduling options</div>
+  <label><span>Publish now</span><input type="radio" name="w" checked></label>
+  <label><span>Schedule for later</span><input type="radio" name="w" id="later"></label>
+  <div><span>Date</span><input id="fbdate"></div><div><span>Time</span><input id="fbtime"></div>
+  <div role="button" tabindex="0" id="fbdone">Done</div></div>
+<script>
+  // Stand-in for Facebook's Scheduling options, like the real pop-up: date "29 Nov 2026", time "03:07", Done.
+  const M3 = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  const now = new Date();
+  document.getElementById('schedopen').onclick = () => { document.getElementById('fbdlg').style.display = 'block'; };
+  document.getElementById('later').onchange = () => {
+    document.getElementById('fbdate').value = now.getDate() + ' ' + M3[now.getMonth()] + ' ' + now.getFullYear();
+    document.getElementById('fbtime').value = String(now.getHours()).padStart(2, '0') + ':07';
+  };
+  document.getElementById('fbdone').onclick = () => {
+    window.fbWhen = { date: document.getElementById('fbdate').value, time: document.getElementById('fbtime').value };
+    document.getElementById('fbdlg').style.display = 'none';
+    document.getElementById('fbpost').textContent = 'Schedule';
+  };
+  document.getElementById('fbpost').onclick = () => { window.fbPosted = { ...window.fbWhen, as: document.getElementById('fbpost').textContent, caption: window.lexText() }; };
+</script>
 <script type="module">
   import { createEditor, $getRoot } from '${CDN}/lexical@0.17.1/+esm';
   import { registerPlainText } from '${CDN}/@lexical/plain-text@0.17.1/+esm';
@@ -119,6 +153,8 @@ const facebookPage = `<!doctype html><html><head><meta charset="utf-8"></head><b
     const box = document.getElementById('desc');
     box.style.display = 'block';
     box.contentEditable = 'true';
+    box.setAttribute('aria-placeholder', 'Describe your reel...');
+    document.getElementById('fbactions').style.display = 'block';
     const editor = createEditor({ namespace: 'reel', onError: (e) => { throw e; } });
     editor.setRootElement(box);
     registerPlainText(editor);
@@ -128,7 +164,7 @@ const facebookPage = `<!doctype html><html><head><meta charset="utf-8"></head><b
 const studioPage = `<!doctype html><body><button id="go">Post to TikTok</button><button id="fb">Post to Facebook</button><script>
   addEventListener('message', (e) => { if (e.data?.type === 'reach-studio:tiktok-answer') window.answer = e.data; });
   document.getElementById('fb').onclick = () => window.postMessage({ type: 'reach-studio:tiktok-post',
-    job: { site: 'facebook', name: 'Ghulo Ep01', fileName: 'Ghulo_Ep01.mp4', videoUrl: '${VIDEO}', caption: ${JSON.stringify(FB_CAPTION)}, slotAt: ${SLOT_AT}, slotLabel: 'Sat 29 Nov 8:45 AM' } }, location.origin);
+    job: { site: 'facebook', name: 'Ghulo Ep01', fileName: 'Ghulo_Ep01.mp4', videoUrl: '${VIDEO}', caption: ${JSON.stringify(FB_CAPTION)}, firstComment: 'Aap ko Ghulo ki kaun si shararat sab se achi lagi?', slotAt: ${SLOT_AT}, slotLabel: 'Sat 29 Nov 8:45 AM' } }, location.origin);
   document.getElementById('go').onclick = () => window.postMessage({ type: 'reach-studio:tiktok-post',
     job: { name: 'Ghulo Ep01', fileName: 'Ghulo_Ep01.mp4', videoUrl: '${VIDEO}', caption: ${JSON.stringify(CAPTION)}, slotAt: ${SLOT_AT}, slotLabel: 'Sat 29 Nov 8:45 AM' } }, location.origin);
 </script></body>`;
@@ -137,6 +173,7 @@ const context = await chromium.launchPersistentContext(await mkdtemp(path.join(o
   // PW_CHROME: a full Chromium when Playwright's own download is missing (headless shells cannot load extensions).
   ...(process.env.PW_CHROME ? { executablePath: process.env.PW_CHROME } : { channel: 'chromium' }),
   headless: true,
+  acceptDownloads: true, // let downloads finish, so the helper can reuse a saved video
   args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`],
 });
 const fail = async (msg) => { console.error(`FAIL: ${msg}`); await context.close(); process.exit(1); };
@@ -179,11 +216,12 @@ try {
   console.log('ok  video saved to Downloads');
 
   await tiktok.setInputFiles('#f', { name: 'Ghulo_Ep01.mp4', mimeType: 'video/mp4', buffer: bytes });
-  await tiktok.waitForSelector('#reach-tiktok-note:has-text("Caption added. Scheduled for")', { timeout: 30_000 })
+  await tiktok.waitForSelector('#reach-tiktok-note:has-text("Done: TikTok has it scheduled")', { timeout: 40_000 })
     .catch(async () => fail(`not scheduled: ${await tiktok.locator('#reach-tiktok-note').getAttribute('data-steps').catch(() => 'none')}`));
-  const when = await tiktok.evaluate(() => ({ schedule: document.getElementById('sch').checked, date: document.getElementById('dateText').textContent, time: document.getElementById('timeText').textContent }));
-  if (!when.schedule || when.date !== SLOT_DATE || when.time !== '08:45') await fail(`schedule boxes show ${JSON.stringify(when)}, wanted ${SLOT_DATE} 08:45`);
-  console.log(`ok  scheduled itself for the studio slot: ${when.date} ${when.time}`);
+  const posted = await tiktok.evaluate(() => window.posted);
+  if (!posted || posted.date !== SLOT_DATE || posted.time !== '08:45') await fail(`posted with ${JSON.stringify(posted)}, wanted ${SLOT_DATE} 08:45`);
+  if (posted.caption !== CAPTION) await fail(`posted with caption ${JSON.stringify(posted.caption)}`);
+  console.log(`ok  set ${posted.date} ${posted.time}, pressed Schedule and Post now, with Claude's caption`);
   // The editor's own text, not just what it shows: TikTok crashes when the two differ.
   const caption = await tiktok.evaluate(() => window.draftText());
   if (caption !== CAPTION) await fail(`the editor holds ${JSON.stringify(caption)}`);
@@ -198,24 +236,41 @@ try {
   await tiktok.close();
 
   // Facebook profile reel: same hand-off, then the description after Next, and no schedule.
+  // Playwright cuts routed downloads off ("interrupted"); a real download completes. Report it as Chrome would.
+  await worker.evaluate(() => {
+    const search = chrome.downloads.search.bind(chrome.downloads);
+    chrome.downloads.search = async (q) => (await search(q)).map((d) => ({ ...d, state: 'complete', exists: true, filename: `/home/me/Downloads/Ghulo_Ep01.mp4` }));
+  });
   const [fb] = await Promise.all([context.waitForEvent('page'), studio.click('#fb')]);
   await fb.waitForLoadState().catch(() => {});
   await fb.goto('https://www.facebook.com/reels/create/?from=reach-studio');
   await fb.waitForSelector('#reach-tiktok-note:has-text("Add video")', { timeout: 20_000 })
     .catch(async () => fail(`no Facebook pick note: ${await fb.locator('#reach-tiktok-note').textContent().catch(() => 'none')}`));
-  console.log('ok  Facebook: opens Create reel and saves the video');
+  if (!(await fb.locator('#reach-tiktok-note').textContent()).includes('Already in your Downloads')) await fail('downloaded the same video a second time');
+  const downloads = await worker.evaluate(async () => (await chrome.downloads.search({})).length);
+  if (downloads !== 1) await fail(`${downloads} downloads for one video`);
+  console.log('ok  Facebook: opens Create reel and reuses the video TikTok already saved (one download)');
   await fb.setInputFiles('#f', { name: 'Ghulo_Ep01.mp4', mimeType: 'video/mp4', buffer: bytes });
   await fb.waitForSelector('#reach-tiktok-note:has-text("Press Next")', { timeout: 10_000 });
+  await fb.waitForTimeout(4000); // a person takes a few seconds before pressing Next
   await fb.click('#next');
-  await fb.waitForSelector('#reach-tiktok-note:has-text("Caption added")', { timeout: 20_000 })
+  await fb.waitForSelector('#reach-tiktok-note:has-text("Done: Facebook has it scheduled")', { timeout: 30_000 })
     .catch(async () => fail(`Facebook caption not added: ${await fb.locator('#reach-tiktok-note').getAttribute('data-steps').catch(() => 'none')}`));
+  const fbPosted = await fb.evaluate(() => window.fbPosted);
+  const M3 = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const fbDate = `${SLOT.getDate()} ${M3[SLOT.getMonth()]} ${SLOT.getFullYear()}`;
+  if (!fbPosted || fbPosted.date !== fbDate || fbPosted.time !== '08:45' || fbPosted.as !== 'Schedule') await fail(`Facebook got ${JSON.stringify(fbPosted)}, wanted ${fbDate} 08:45 via Schedule`);
+  console.log(`ok  Facebook: set ${fbPosted.date} ${fbPosted.time} in Scheduling options and pressed Schedule`);
   const fbText = await fb.evaluate(() => window.lexText());
   if (fbText.replace(/\s+/g, ' ').trim() !== FB_CAPTION.replace(/\s+/g, ' ').trim()) await fail(`Facebook's editor holds ${JSON.stringify(fbText)}`);
+  if (await fb.evaluate(() => document.getElementById('decoy').innerText.trim())) await fail('wrote into Facebook\'s search box');
   await fb.click('#desc');
   await fb.keyboard.press('Control+End');
   await fb.keyboard.type(' 🎉');
   if (!(await fb.evaluate(() => window.lexText())).endsWith(' 🎉')) await fail('typing after the Facebook caption went wrong');
-  console.log('ok  Facebook: the editor took the caption after Next; no schedule asked');
+  console.log('ok  Facebook: the editor took the caption after Next');
+  if (!(await fb.locator('#reach-tiktok-extra').textContent().catch(() => '')).includes('Copy first comment')) await fail('no Copy first comment button');
+  console.log('ok  Facebook: first comment ready to copy');
   console.log('PASS');
 } finally {
   await context.close();

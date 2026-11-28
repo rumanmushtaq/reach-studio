@@ -21,9 +21,9 @@ export function TikTokHelperCard() {
       <p className="small muted">
         Free posting where no app may post: TikTok, and Facebook reels on a personal profile. On a video page press
         <b> Post to TikTok</b> or <b>Post to Facebook</b>: the helper opens the site and saves the video to your
-        Downloads. Pick it with the site&apos;s button; the helper writes Claude&apos;s caption (and on TikTok sets the
-        video&apos;s time under <b>Schedule</b>), and you press Post. It never posts by itself, so the site sees you
-        posting.
+        Downloads once (both sites use the same file). Pick it with the site&apos;s button; the helper writes Claude&apos;s
+        caption, sets the video&apos;s studio time under Schedule and presses <b>Schedule</b> for you. It gives you Claude&apos;s
+        first comment to paste under the video.
       </p>
       <ol className="claude-steps">
         <li>

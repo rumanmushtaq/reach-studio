@@ -55,14 +55,14 @@ describe('Post with the helper extension', { timeout: 60_000 }, () => {
     await addVideo('tt', 'waiting');
     await repo.updateVideo('tt', { seo: { ...(await import('@/lib/seo')).draftSeo({ name: 'Gholu', note: '', shape: 'vertical' }), tiktok: { caption: 'Gholu ki shararat!', hashtags: ['#gholu', '#urducartoon'] } } });
     const r = await actions.helperJob('tt', 'tiktok');
-    expect(r).toEqual({ ok: true, job: { site: 'tiktok', name: 'Gholu', fileName: 'g.mp4', videoUrl: expect.stringContaining('videos/tt/g.mp4'), caption: 'Gholu ki shararat!\n\n#gholu #urducartoon', slotAt: expect.any(Number), slotLabel: expect.stringMatching(/^\w{3} \d{1,2} \w{3} \d{1,2}:\d{2} (AM|PM)$/) } });
+    expect(r).toEqual({ ok: true, job: { site: 'tiktok', name: 'Gholu', fileName: 'g.mp4', videoUrl: expect.stringContaining('videos/tt/g.mp4'), caption: 'Gholu ki shararat!\n\n#gholu #urducartoon', firstComment: expect.any(String), slotAt: expect.any(Number), slotLabel: expect.stringMatching(/^\w{3} \d{1,2} \w{3} \d{1,2}:\d{2} (AM|PM)$/) } });
   });
 
   it('gives Facebook its title, description and hashtags as one caption', async () => {
     const seo = (await repo.getVideo('tt'))!.seo!;
-    await repo.updateVideo('tt', { seo: { ...seo, facebook: { title: 'Gholu ka mela', description: 'Rocket uda!', hashtags: ['#gholu'], pinned: '' } } });
+    await repo.updateVideo('tt', { seo: { ...seo, facebook: { title: 'Gholu ka mela', description: 'Rocket uda!', hashtags: ['#gholu'], pinned: ' Aap ko kaun sa rocket pasand aya? ' } } });
     const r = await actions.helperJob('tt', 'facebook');
-    expect(r.ok && r.job).toMatchObject({ site: 'facebook', caption: 'Gholu ka mela\n\nRocket uda!\n\n#gholu' });
+    expect(r.ok && r.job).toMatchObject({ site: 'facebook', caption: 'Gholu ka mela\n\nRocket uda!\n\n#gholu', firstComment: 'Aap ko kaun sa rocket pasand aya?' });
   });
 
   it('says why when the file is gone', async () => {
