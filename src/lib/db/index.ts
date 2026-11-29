@@ -90,7 +90,7 @@ export function db(): Promise<Db> {
     // An open that hangs (no answer from the pooler) fails after OPEN_LIMIT, so the next request retries.
     const opening = Promise.race([
       open(),
-      new Promise<never>((_, no) => setTimeout(() => no(new Error('The database did not answer. Try again in a moment.')), OPEN_LIMIT)),
+      new Promise<never>((_, no) => setTimeout(() => no(Object.assign(new Error('The database did not answer. Try again in a moment.'), { code: 'OPEN_TIMEOUT' })), OPEN_LIMIT)),
     ]);
     g.__reachDb = ready = opening;
     opening.catch(() => { if (g.__reachDb === opening) { g.__reachDb = undefined; ready = null; } });
@@ -98,35 +98,45 @@ export function db(): Promise<Db> {
   return g.__reachDb;
 }
 
-// Errors that mean the connection died, not that the query was wrong (57P01: the server ended the session).
-const LOST = new Set(['CONNECTION_DESTROYED', 'CONNECTION_CLOSED', 'CONNECTION_ENDED', 'ECONNRESET', 'EPIPE', 'ETIMEDOUT', '57P01', 'READ_TIMEOUT']);
+// Errors that mean the connection died or never opened, not that the query was wrong. SQL state class 08 is
+// a connection failure; 57P01 and 57P03: the server ended the session, or cannot take one right now.
+const LOST = new Set([
+  'CONNECTION_DESTROYED', 'CONNECTION_CLOSED', 'CONNECTION_ENDED', 'CONNECT_TIMEOUT', 'OPEN_TIMEOUT', 'READ_TIMEOUT',
+  'ECONNRESET', 'ECONNREFUSED', 'EPIPE', 'ETIMEDOUT', 'EAI_AGAIN', '57P01', '57P03',
+]);
 
 function lostConnection(e: unknown): boolean {
   for (let x = e as { code?: string; cause?: unknown } | undefined; x; x = x.cause as typeof x) {
-    if (x.code && LOST.has(x.code)) return true;
+    if (x.code && (LOST.has(x.code) || /^08[0-9A-Z]{3}$/.test(x.code))) return true;
   }
   return false;
 }
 
+// The pooler sometimes takes a moment to come back, so each new try waits a little longer.
+const RETRY_PAUSES = [300, 1500];
+
 /**
- * Runs a read, and runs it once more on fresh connections when its connection died or it hung for `limit` ms.
- * Only for reads: a write may have gone through before its connection died.
+ * Runs a read, and runs it again on fresh connections when its connection died, never opened, or it hung for
+ * `limit` ms: up to three tries, each with the same time limit. Only for reads: a write may have gone through
+ * before its connection died.
  */
 export async function withDbRetry<T>(read: () => Promise<T>, limit = READ_LIMIT): Promise<T> {
-  const first = read();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const hung = new Promise<never>((_, no) => {
-    timer = setTimeout(() => no(Object.assign(new Error('The database did not answer in time.'), { code: 'READ_TIMEOUT' })), limit);
-  });
-  try {
-    return await Promise.race([first, hung]);
-  } catch (e) {
-    if (!lostConnection(e)) throw e;
-    first.catch(() => {}); // a hung read fails later, when its old connections are cut
-    retire();
-    return read();
-  } finally {
-    clearTimeout(timer);
+  for (let attempt = 0; ; attempt++) {
+    const run = read();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const hung = new Promise<never>((_, no) => {
+      timer = setTimeout(() => no(Object.assign(new Error('The database did not answer in time.'), { code: 'READ_TIMEOUT' })), limit);
+    });
+    try {
+      return await Promise.race([run, hung]);
+    } catch (e) {
+      if (attempt >= RETRY_PAUSES.length || !lostConnection(e)) throw e;
+      run.catch(() => {}); // a hung read fails later, when its old connections are cut
+      retire();
+      await new Promise((r) => setTimeout(r, RETRY_PAUSES[attempt]));
+    } finally {
+      clearTimeout(timer);
+    }
   }
 }
 
