@@ -37,16 +37,30 @@ function askHelper(job: unknown): Promise<{ ok: boolean; error?: string }> {
   });
 }
 
+/**
+ * Whether the posting helper marked this page. null until the browser has checked. The helper can mark the page
+ * a moment after it loads, or after it is reloaded, so keep watching instead of deciding once.
+ */
+export function useHelperInstalled(): boolean | null {
+  const [installed, setInstalled] = useState<boolean | null>(null);
+  useEffect(() => {
+    const root = document.documentElement;
+    const marked = () => root.dataset.reachTiktok === '1';
+    if (marked()) setInstalled(true);
+    const t = setTimeout(() => setInstalled(marked()), 1500);
+    const watch = new MutationObserver(() => { if (marked()) setInstalled(true); });
+    watch.observe(root, { attributes: true, attributeFilter: ['data-reach-tiktok'] });
+    const recheck = () => setInstalled(marked());
+    window.addEventListener('focus', recheck);
+    return () => { clearTimeout(t); watch.disconnect(); window.removeEventListener('focus', recheck); };
+  }, []);
+  return installed;
+}
+
 export function HelperButton({ videoId, site, disabled }: { videoId: string; site: HelperSite; disabled?: boolean }) {
   const toast = useToast();
   const name = SITE_NAMES[site];
-  const [installed, setInstalled] = useState<boolean | null>(null); // null until the browser has checked
-  useEffect(() => {
-    const check = () => setInstalled(document.documentElement.dataset.reachTiktok === '1');
-    check();
-    const t = setTimeout(check, 1000); // the extension may mark the page a moment after it loads
-    return () => clearTimeout(t);
-  }, []);
+  const installed = useHelperInstalled();
   const send = useMutation({
     mutationFn: async () => {
       const r = await helperJob(videoId, site);
@@ -60,7 +74,7 @@ export function HelperButton({ videoId, site, disabled }: { videoId: string; sit
   });
 
   if (installed === false) {
-    return <Link className="small" style={{ fontWeight: 700 }} href="/settings#tiktok-helper">Get the posting helper</Link>;
+    return <Link className="small" style={{ fontWeight: 700 }} href="/settings#tiktok-helper" title="The posting helper is not in this browser. Install it, or reload this page if you just did.">Get the posting helper</Link>;
   }
   return (
     <button className="btn sm" disabled={disabled || installed === null || send.isPending} onClick={() => send.mutate()}>

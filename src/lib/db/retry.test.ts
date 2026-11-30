@@ -60,3 +60,30 @@ describe('withDbRetry', () => {
     expect(Date.now() - started).toBeLessThan(5000);
   });
 });
+
+describe('checkRows', () => {
+  let checkRows: typeof import('../view').checkRows;
+  beforeAll(async () => { ({ checkRows } = await import('../view')); });
+  const video = { id: 'v1', platforms: { youtube: true, facebook: true, instagram: false, tiktok: false } };
+  const post = { id: 'p1', videoId: 'v1', platform: 'youtube' };
+
+  it('lets rows of the right shape through', () => {
+    expect(() => checkRows([video], [post])).not.toThrow();
+  });
+
+  it('turns a video without platforms (rows of another query) into a retry', async () => {
+    let calls = 0;
+    const rows = await withDbRetry(async () => {
+      calls++;
+      const videos = calls === 1 ? [{ id: 'p1', videoId: 'v1', platform: 'youtube' }] : [video];
+      checkRows(videos, [post]);
+      return videos;
+    });
+    expect(calls).toBe(2);
+    expect(rows).toEqual([video]);
+  });
+
+  it('catches a post of the wrong shape too', () => {
+    expect(() => checkRows([video], [{ id: 'x' }])).toThrow(expect.objectContaining({ code: 'WRONG_ROWS' }));
+  });
+});

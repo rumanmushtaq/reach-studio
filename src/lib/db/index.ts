@@ -100,8 +100,9 @@ export function db(): Promise<Db> {
 
 // Errors that mean the connection died or never opened, not that the query was wrong. SQL state class 08 is
 // a connection failure; 57P01 and 57P03: the server ended the session, or cannot take one right now.
+// WRONG_ROWS: a read got rows of another query (see checkRows in view.ts).
 const LOST = new Set([
-  'CONNECTION_DESTROYED', 'CONNECTION_CLOSED', 'CONNECTION_ENDED', 'CONNECT_TIMEOUT', 'OPEN_TIMEOUT', 'READ_TIMEOUT',
+  'CONNECTION_DESTROYED', 'CONNECTION_CLOSED', 'CONNECTION_ENDED', 'CONNECT_TIMEOUT', 'OPEN_TIMEOUT', 'READ_TIMEOUT', 'WRONG_ROWS',
   'ECONNRESET', 'ECONNREFUSED', 'EPIPE', 'ETIMEDOUT', 'EAI_AGAIN', '57P01', '57P03',
 ]);
 

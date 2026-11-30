@@ -1,17 +1,11 @@
 'use client';
 
-import { useEffect, useState } from 'react';
 import { CopyLine } from './ClaudeCard';
+import { useHelperInstalled } from './HelperButton';
 
 // How to install the posting helper extension (extensions/tiktok-helper), and whether this browser has it.
 export function TikTokHelperCard() {
-  const [installed, setInstalled] = useState(false);
-  useEffect(() => {
-    const check = () => setInstalled(document.documentElement.dataset.reachTiktok === '1');
-    check();
-    const t = setTimeout(check, 1000);
-    return () => clearTimeout(t);
-  }, []);
+  const installed = useHelperInstalled() === true;
   return (
     <section className="card claude-card" id="tiktok-helper" aria-labelledby="tiktok-helper-h">
       <div className="row-between">
