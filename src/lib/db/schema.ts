@@ -120,4 +120,12 @@ CREATE TABLE IF NOT EXISTS posts (
   last_error text, external_id text, url text, updated_at bigint NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS posts_video_platform ON posts (video_id, platform);
+-- Supabase's public Data API (anyone with the project's public key) can reach tables in the public schema.
+-- Row level security with no policies shuts it out of every row. The studio itself connects as the tables'
+-- owner, which row level security does not apply to, so the studio works as before.
+ALTER TABLE settings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE profiles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE accounts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE videos ENABLE ROW LEVEL SECURITY;
+ALTER TABLE posts ENABLE ROW LEVEL SECURITY;
 `;

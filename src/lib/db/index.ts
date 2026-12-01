@@ -61,6 +61,7 @@ async function bootstrap(sql: postgres.Sql) {
       await tx.unsafe("SET LOCAL lock_timeout = '5s'"); // give up instead of blocking the site
       await tx.unsafe(`${BOOTSTRAP_SQL}
 CREATE TABLE IF NOT EXISTS schema_version (id integer PRIMARY KEY, hash text NOT NULL);
+ALTER TABLE schema_version ENABLE ROW LEVEL SECURITY;
 INSERT INTO schema_version (id, hash) VALUES (1, '${SCHEMA_HASH}') ON CONFLICT (id) DO UPDATE SET hash = EXCLUDED.hash;`).simple();
     });
   } catch (e) {
