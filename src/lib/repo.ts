@@ -45,6 +45,14 @@ export async function listPosts(videoIds?: string[]): Promise<PostRow[]> {
   return videoIds ? d.select().from(posts).where(inArray(posts.videoId, videoIds)) : d.select().from(posts);
 }
 
+/** A video already in the studio with the same name, or the same file (name and size). Half-finished uploads do not count. */
+export async function findDuplicate(name: string, fileName: string, size: number): Promise<VideoRow | undefined> {
+  return (await (await db()).select().from(videos).where(and(
+    eq(videos.uploadState, 'ready'),
+    or(sql`lower(trim(${videos.name})) = ${name.trim().toLowerCase()}`, and(eq(videos.fileName, fileName), eq(videos.fileSize, size))),
+  )).limit(1))[0];
+}
+
 export async function insertVideo(row: VideoRow): Promise<void> {
   await (await db()).insert(videos).values(row);
 }

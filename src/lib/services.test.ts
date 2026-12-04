@@ -293,4 +293,25 @@ describe('job runner', { timeout: 120_000 }, () => {
     expect((await repo.getVideo('v5'))!).toMatchObject({ claudeWantedAt: null, seoSource: 'claude' });
     expect((await repo.getVideo('v5'))!.seoNote).toContain('Posting started');
   });
+
+  it('finds a video already in the studio by name or by file', async () => {
+    const v = (await repo.getVideo('v1'))!;
+    expect((await repo.findDuplicate(`  ${v.name.toUpperCase()} `, 'other.mp4', 1))?.id).toBe('v1');
+    expect((await repo.findDuplicate('A new name', v.fileName, v.fileSize))?.id).toBe('v1');
+    expect(await repo.findDuplicate('A new name', v.fileName, v.fileSize + 1)).toBeUndefined();
+  });
+
+  it('shows Claude the channel\'s earlier titles and the episode number, so the series keeps one name', async () => {
+    setNow(START);
+    const base = (await repo.getVideo('v1'))!;
+    await repo.insertVideo({
+      ...base, id: 'v6', name: 'Bunty Bakes Ep 02 - Birthday Cake', slotAt: null, seo: null, seoSource: null, seoNote: null,
+      seoState: 'pending', seoStartedAt: null, seoAt: null, fileDeletedAt: null, fileKey: 'videos/v6/video.mp4', createdAt: START + 1,
+    });
+    await svc.runSeo('v6');
+    const job = (await svc.helperJobs(START + 10 * slots.MINUTE)).find((j) => j.id === 'v6')!;
+    expect(job.prompt).toContain('Series: Bunty Bakes. This is episode 2.');
+    expect(job.prompt).toContain('- Bunty ka Cake | Bunty Bakes a Cake'); // v5's title, written by Claude
+    expect(job.prompt).not.toContain(`- ${(await repo.getVideo('v1'))!.seo?.youtube.title}`); // a basic draft is no pattern
+  });
 });

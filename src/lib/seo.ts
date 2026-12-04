@@ -79,6 +79,34 @@ export function toHashtags(items: string | string[]): string[] {
 
 export type VideoBrief = { name: string; note: string; shape: 'vertical' | 'horizontal' };
 
+/**
+ * The series and episode number in a video's name, such as "Ghulo Aur Ammi Ki Chappal Ep 31 - Barish" or
+ * "ep031-barish-ka-mendak". series is '' when the name starts with the number.
+ */
+export function seriesOf(name: string): { series: string; episode: number | null } {
+  const m = name.match(/^(.*?)[\s_\-|:.]*(?<![a-z])(?:ep|episode|part)[\s_\-.#]*0*(\d{1,4})(?!\d)/i);
+  if (!m) return { series: '', episode: null };
+  return { series: m[1].replace(/[_\-|:.]+/g, ' ').replace(/\s+/g, ' ').trim(), episode: Number(m[2]) };
+}
+
+/** Tags with case-insensitive repeats removed, cut to fit YouTube's 500-character total (commas count). */
+export function fitTags(tags: string[], max = 500): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  let used = 0;
+  for (const t of tags) {
+    const tag = t.replace(/[<>]/g, '').trim();
+    const key = tag.toLowerCase().replace(/\s+/g, ' ');
+    if (!tag || seen.has(key)) continue;
+    const cost = tag.length + (out.length ? 1 : 0) + (tag.includes(' ') ? 2 : 0); // YouTube counts quotes around phrases
+    if (used + cost > max) break;
+    seen.add(key);
+    out.push(tag);
+    used += cost;
+  }
+  return out;
+}
+
 /** Used when Claude is not configured or fails. Good enough to post. */
 export function draftSeo(v: VideoBrief): Seo {
   const name = v.name.trim() || 'New cartoon';
@@ -126,6 +154,9 @@ export function normaliseSeo(input: unknown, v: VideoBrief): Seo {
   }
   const seo = SeoSchema.parse(out);
   seo.youtube.title = seo.youtube.title.replace(/[<>]/g, '').slice(0, 100);
+  seo.youtube.tags = fitTags(seo.youtube.tags);
+  // YouTube shows the first 3 hashtags above the title; more than that only dilutes them.
+  seo.youtube.hashtags = seo.youtube.hashtags.filter((h, i, all) => all.findIndex((o) => o.toLowerCase() === h.toLowerCase()) === i).slice(0, 3);
   return seo;
 }
 
@@ -147,6 +178,25 @@ export function linksBlock(links: Partial<Links>): string {
   return lines.join('\n');
 }
 
-export function withLinksAndTags(body: string, hashtags: string[], links: Partial<Links>): string {
-  return [body.trim(), linksBlock(links), hashtags.join(' ')].filter(Boolean).join('\n\n');
+/** A channel link that opens YouTube's "Subscribe?" box when clicked. */
+export function subscribeLink(channel: string): string {
+  try {
+    const url = new URL(channel.trim());
+    url.searchParams.set('sub_confirmation', '1');
+    return url.toString();
+  } catch {
+    return '';
+  }
+}
+
+/** The ask to subscribe (YouTube, with the bell) or follow (Facebook), put after the description. */
+export function subscribeBlock(platform: 'youtube' | 'facebook', links: Partial<Links>): string {
+  if (platform === 'facebook') return '👍 Page follow karein, har nayi episode sab se pehle dekhein! Follow for a new episode every day.';
+  const sub = links.youtube ? subscribeLink(links.youtube) : '';
+  return ['🔔 Channel subscribe karein aur bell dabayein, taake har nayi episode sab se pehle mile! Subscribe and press the bell for every new episode.',
+    sub && `👉 Subscribe: ${sub}`].filter(Boolean).join('\n');
+}
+
+export function withLinksAndTags(body: string, hashtags: string[], links: Partial<Links>, platform: 'youtube' | 'facebook'): string {
+  return [body.trim(), subscribeBlock(platform, links), linksBlock(links), hashtags.join(' ')].filter(Boolean).join('\n\n');
 }

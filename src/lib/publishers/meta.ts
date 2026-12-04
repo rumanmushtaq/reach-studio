@@ -86,7 +86,7 @@ export function createFacebookPublisher(): Publisher {
           access_token: accessToken,
           file_url: await job.fileUrl(),
           title: seo.title.slice(0, 255),
-          description: withLinksAndTags(seo.description, seo.hashtags, job.links),
+          description: withLinksAndTags(seo.description, seo.hashtags, job.links, 'facebook'),
           published: schedule ? 'false' : 'true',
         };
         if (schedule) params.scheduled_publish_time = String(Math.floor(video.slotAt / 1000));

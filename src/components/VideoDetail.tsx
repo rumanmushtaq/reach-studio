@@ -14,7 +14,7 @@ import type { PostRow, VideoRow } from '@/lib/db/schema';
 import { videoInfoSchema, type VideoInfoForm } from '@/lib/forms';
 import { videoStatus } from '@/lib/plan';
 import { reachChecks } from '@/lib/reach';
-import { FIELDS, fieldUse, linksBlock, PLATFORM_NAMES, PLATFORMS, SeoSchema, splitList, toHashtags, type FieldDef, type Links, type Platform, type Research, type Seo } from '@/lib/seo';
+import { FIELDS, fieldUse, linksBlock, subscribeBlock, PLATFORM_NAMES, PLATFORMS, SeoSchema, splitList, toHashtags, type FieldDef, type Links, type Platform, type Research, type Seo } from '@/lib/seo';
 import { EARLY_UPLOAD, formatSlot, formatTime, IG_STAGE, slotProblem } from '@/lib/slots';
 import { applyResult, Field, TextInput } from './forms';
 import { useAction, useMoveSlot } from './query';
@@ -252,7 +252,7 @@ function Preview({ video, tab, seo, thumb, customThumb, connected, channel, link
         <div className="pmeta"><span className="av" aria-hidden="true" />{who} · {tab === 'youtube' ? 'Made for kids · ' : ''}{video.slotAt ? `public ${formatSlot(video.slotAt)}` : 'not booked'}</div>
         <div className="pdesc">
           {(tab === 'youtube' ? seo.youtube.description : seo.facebook.description).trim()}
-          {linksBlock(links) && <><br /><br /><span className="muted">{linksBlock(links)}</span></>}
+          <br /><br /><span className="muted">{[subscribeBlock(tab === 'youtube' ? 'youtube' : 'facebook', links), linksBlock(links)].filter(Boolean).join('\n\n')}</span>
           <br /><br /><span className="tags">{(tab === 'youtube' ? seo.youtube.hashtags : seo.facebook.hashtags).join(' ')}</span>
         </div>
         {tab === 'youtube' && (
@@ -367,7 +367,7 @@ function Editor({ videoId, seo: initial, tab, links, locked }: { videoId: string
       </div>
       {FIELDS[tab].map((f) => <SeoField key={f.key} f={f} tab={tab} control={form.control} locked={locked} copy={copy} />)}
       {(tab === 'youtube' || tab === 'facebook') && (
-        <div className="field"><span className="flabel">Added at the end when posting</span><div className="pdesc muted">{linksBlock(links) || <>No channel links yet. <Link href="/settings">Add them in Settings</Link>.</>}</div></div>
+        <div className="field"><span className="flabel">Added at the end when posting</span><div className="pdesc muted">{subscribeBlock(tab, links)}{'\n\n'}{linksBlock(links) || <>No channel links yet. <Link href="/settings">Add them in Settings</Link>.</>}</div></div>
       )}
       {tab === 'youtube' && <p className="small muted">Cartoons post as made for kids, so YouTube turns comments off. Facebook and Instagram get the first comment.</p>}
     </form>

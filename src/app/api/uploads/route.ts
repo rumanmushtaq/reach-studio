@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { newId } from '@/lib/crypto';
-import { insertVideo, takenSlots } from '@/lib/repo';
+import { findDuplicate, insertVideo, takenSlots } from '@/lib/repo';
 import { defaultPlatforms } from '@/lib/seo';
 import { canBook } from '@/lib/slots';
 import { maxVideoBytes, uploadTarget } from '@/lib/storage';
@@ -31,6 +31,11 @@ export async function POST(req: Request) {
   const max = maxVideoBytes();
   if (max && b.size > max) {
     return NextResponse.json({ error: `This file is ${Math.round(b.size / 1024 ** 2)} MB. Cloudinary's free plan takes videos up to ${max / 1024 ** 2} MB: export it smaller (e.g. 720p) and add it again.` }, { status: 413 });
+  }
+  // The same episode twice splits its views and looks like spam to YouTube.
+  const twin = await findDuplicate(b.name, b.fileName, b.size);
+  if (twin) {
+    return NextResponse.json({ error: `"${twin.name}" is already in the studio. Remove it from the Library first if you want to add it again.` }, { status: 409 });
   }
   if (b.slotAt !== null && !canBook(b.slotAt, await takenSlots(), Date.now())) {
     return NextResponse.json({ error: 'That time is taken or too soon. Pick another time.' }, { status: 409 });

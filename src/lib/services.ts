@@ -52,6 +52,10 @@ export async function helperJobs(now: number): Promise<HelperJob[]> {
   for (const v of await repo.listVideos()) {
     if (v.claudeWantedAt && await postingStarted(v.id)) await repo.finishClaudeJob(v.id, { seoNote: TOO_LATE });
   }
+  // The channel's latest YouTube titles, newest first, so Claude keeps the series name and title pattern.
+  const all = await repo.listVideos();
+  const titles = (id: string) => all.filter((o) => o.id !== id && o.seoSource === 'claude' && o.seo?.youtube.title)
+    .sort((a, b) => b.createdAt - a.createdAt).slice(0, 12).map((o) => o.seo!.youtube.title);
   const jobs: HelperJob[] = [];
   for (const v of await repo.claimClaudeJobs(now, 2)) {
     const frames = await Promise.all(v.frameKeys.map((k) => downloadUrl(k, 3600)));
@@ -59,7 +63,7 @@ export async function helperJobs(now: number): Promise<HelperJob[]> {
       id: v.id, name: v.name, frames,
       video: v.fileDeletedAt ? null : await downloadUrl(v.fileKey, 3600),
       durationSec: v.duration, niche: settings.niche, channel: settings.channel,
-      prompt: seoPrompt({ name: v.name, note: v.note, shape: v.shape, durationSec: v.duration, channel: settings.channel, niche: settings.niche }),
+      prompt: seoPrompt({ name: v.name, note: v.note, shape: v.shape, durationSec: v.duration, channel: settings.channel, niche: settings.niche, earlier: titles(v.id) }),
     });
   }
   return jobs;

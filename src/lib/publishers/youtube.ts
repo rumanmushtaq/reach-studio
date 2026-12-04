@@ -139,7 +139,7 @@ export function createYouTubePublisher(): Publisher {
             requestBody: {
               snippet: {
                 title: seo.title.slice(0, 100),
-                description: withLinksAndTags(seo.description, seo.hashtags, job.links).slice(0, 5000),
+                description: withLinksAndTags(seo.description, seo.hashtags, job.links, 'youtube').slice(0, 5000),
                 tags: seo.tags,
                 categoryId: '1', // Film & Animation
                 defaultLanguage: 'ur',
